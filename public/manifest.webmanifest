@@ -1,0 +1,16 @@
+{
+  "name": "Earnings Quality Lab",
+  "short_name": "EQL",
+  "description": "Offline-capable financial statement analysis for profit-to-operating-cash-flow conversion.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#0F766E",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
