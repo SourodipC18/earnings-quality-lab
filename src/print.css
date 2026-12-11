@@ -1,0 +1,110 @@
+/* A4 One-Page Analyst Report Print Stylesheet */
+.report-sheet {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  max-width: 960px;
+  margin: 0 auto;
+  box-shadow: var(--shadow-sm);
+}
+
+.report-grid-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.report-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.report-kpi-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  background: #fcfbf8;
+}
+
+@media (max-width: 760px) {
+  .report-grid-two,
+  .report-kpi-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@page {
+  size: A4 portrait;
+  margin: 10mm 11mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 11px !important;
+    line-height: 1.38 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .main-container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  .report-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .report-kpi-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin: 10px 0 !important;
+  }
+
+  .report-kpi-box {
+    padding: 6px 8px !important;
+    background: #fafafa !important;
+    break-inside: avoid;
+  }
+
+  .report-grid-two {
+    grid-template-columns: 1fr 1.05fr !important;
+    gap: 14px !important;
+    break-inside: avoid;
+  }
+
+  .finding-card {
+    padding: 9px 12px !important;
+    break-inside: avoid;
+  }
+
+  table.fin-table th,
+  table.fin-table td {
+    padding: 4px 7px !important;
+    font-size: 10.5px !important;
+  }
+
+  .recharts-wrapper,
+  .recharts-surface {
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+}
