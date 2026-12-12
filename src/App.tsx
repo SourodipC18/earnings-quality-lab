@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Database,
@@ -34,9 +34,12 @@ import {
 } from './storage/db';
 import { CompanySelector } from './components/CompanySelector';
 import { AddCompanyModal } from './components/AddCompanyModal';
-import { ImportStatementsModal } from './components/ImportStatementsModal';
 import { ProvenanceDrawer, type InspectedFigure } from './components/ProvenanceDrawer';
 import { WorkspaceBackupModal } from './components/WorkspaceBackupModal';
+
+const ImportStatementsModal = lazy(() =>
+  import('./components/ImportStatementsModal').then((m) => ({ default: m.ImportStatementsModal }))
+);
 import { WelcomeView } from './views/WelcomeView';
 import { OverviewView } from './views/OverviewView';
 import { StatementsView } from './views/StatementsView';
@@ -584,16 +587,20 @@ export function App() {
         onUpdate={handleUpdateCompany}
       />
 
-      <ImportStatementsModal
-        open={importModalState.open}
-        company={selectedCompany}
-        initialMode={importModalState.mode}
-        editPeriod={importModalState.editPeriod}
-        onClose={() =>
-          setImportModalState({ open: false, mode: 'spreadsheet', editPeriod: null })
-        }
-        onSavePeriods={handleSavePeriods}
-      />
+      {importModalState.open && (
+        <Suspense fallback={null}>
+          <ImportStatementsModal
+            open={importModalState.open}
+            company={selectedCompany}
+            initialMode={importModalState.mode}
+            editPeriod={importModalState.editPeriod}
+            onClose={() =>
+              setImportModalState({ open: false, mode: 'spreadsheet', editPeriod: null })
+            }
+            onSavePeriods={handleSavePeriods}
+          />
+        </Suspense>
+      )}
 
       <ProvenanceDrawer
         figure={inspectedFigure}

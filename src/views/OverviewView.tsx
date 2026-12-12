@@ -1,7 +1,6 @@
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Info, PenLine, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { formatMoney, formatPercent, UNIT_LABELS } from '../engine';
 import type { Company, PeriodAnalysis } from '../engine';
-import { downloadTemplateXlsx } from '../import';
 import { ClickableFigure } from '../components/ClickableFigure';
 import { EarningsVsCashChart, WaterfallBridgeChart } from '../components/Charts';
 import type { InspectedFigure } from '../components/ProvenanceDrawer';
@@ -41,7 +40,14 @@ export function OverviewView({
             <button type="button" className="btn" onClick={() => onOpenImport('manual')}>
               <PenLine size={15} /> Enter manually
             </button>
-            <button type="button" className="btn" onClick={() => downloadTemplateXlsx(true)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                const { downloadTemplateXlsx } = await import('../import');
+                downloadTemplateXlsx(true);
+              }}
+            >
               <Download size={15} /> Download .xlsx template
             </button>
           </div>

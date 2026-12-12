@@ -21,6 +21,16 @@ async function flush() {
   });
 }
 
+async function waitFor<T>(getter: () => T | null | undefined, timeoutMs = 2000): Promise<T> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const val = getter();
+    if (val) return val;
+    await flush();
+  }
+  throw new Error('Timed out waiting for element');
+}
+
 function setInputValue(el: HTMLInputElement | HTMLSelectElement, value: string) {
   const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -166,10 +176,13 @@ describe('Earnings Quality Lab UI user journey', () => {
     });
     await flush();
 
-    // Switch to Manual Entry tab
-    const manualTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Manual Entry')
-    ) as HTMLButtonElement;
+    // Switch to Manual Entry tab (wait for React.lazy ImportStatementsModal chunk)
+    const manualTabBtn = await waitFor(
+      () =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Manual Entry')
+        ) as HTMLButtonElement | undefined
+    );
     await act(async () => {
       manualTabBtn.click();
     });
