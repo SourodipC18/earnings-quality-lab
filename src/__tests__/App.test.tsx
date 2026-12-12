@@ -123,6 +123,15 @@ describe('Earnings Quality Lab UI user journey', () => {
     expect(container.textContent).toContain('Reporting currencies differ');
     expect(container.textContent).toContain('2025-12-31');
     expect(container.textContent).toContain('2025-03-31');
+    expect(container.textContent).toContain('OCF Margin');
+
+    const ocfMarginToggle = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('OCF Margin (%)')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      ocfMarginToggle.click();
+    });
+    expect(container.textContent).toContain('Operating Cash Flow Margin Comparison');
 
     // 6. Switch to Report view
     const reportTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>

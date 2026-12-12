@@ -539,6 +539,15 @@ export function App() {
             companies={companies}
             periodsByCompany={periodsByCompany}
             initialCompanyId={selectedCompanyId}
+            hasDemoLoaded={hasDemoLoaded}
+            onAddCompany={(initialQuery) =>
+              setCompanyModalState({
+                open: true,
+                editCompany: null,
+                initialQuery: initialQuery ?? '',
+              })
+            }
+            onLoadDemo={() => handleExploreDemo()}
           />
         ) : activeView === 'report' && selectedCompany ? (
           <ReportView

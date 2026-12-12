@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowLeftRight, Info } from 'lucide-react';
+import { ArrowLeftRight, FlaskConical, Info, Plus } from 'lucide-react';
 import {
   analyzeCompanyHistory,
   formatMoney,
@@ -18,22 +18,40 @@ import {
   UNIT_LABELS,
 } from '../engine';
 import type { Company, FiscalPeriodRecord, PeriodAnalysis } from '../engine';
+import { CompanySelector } from '../components/CompanySelector';
 
 interface CompareViewProps {
   companies: Company[];
   periodsByCompany: Record<string, FiscalPeriodRecord[]>;
   initialCompanyId: string | null;
+  hasDemoLoaded: boolean;
+  onAddCompany: (initialQuery?: string) => void;
+  onLoadDemo: () => Promise<void>;
 }
+
+type CompareChartMetric = 'cashConversion' | 'ocfMargin';
 
 export function CompareView({
   companies,
   periodsByCompany,
   initialCompanyId,
+  hasDemoLoaded,
+  onAddCompany,
+  onLoadDemo,
 }: CompareViewProps) {
   const [leftId, setLeftId] = useState<string>(initialCompanyId ?? companies[0]?.id ?? '');
   const [rightId, setRightId] = useState<string>(
     companies.find((c) => c.id !== (initialCompanyId ?? companies[0]?.id))?.id ?? companies[0]?.id ?? ''
   );
+  const [chartMetric, setChartMetric] = useState<CompareChartMetric>('cashConversion');
+
+  const periodCountsByCompany = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of companies) {
+      counts[c.id] = periodsByCompany[c.id]?.length ?? 0;
+    }
+    return counts;
+  }, [companies, periodsByCompany]);
 
   useEffect(() => {
     if (companies.length === 0) return;
@@ -70,7 +88,6 @@ export function CompareView({
     rightAnalyses.forEach((a) => yearSet.add(a.period.fiscalYear));
     if (yearSet.size === 0) return [];
     const sorted = Array.from(yearSet).sort((a, b) => a - b);
-    // Include intermediate missing calendar years between min and max so gaps are explicitly visible
     const min = sorted[0];
     const max = sorted[sorted.length - 1];
     const fullRange: number[] = [];
@@ -83,14 +100,24 @@ export function CompareView({
   if (companies.length < 2) {
     return (
       <div className="panel">
-        <div className="panel-body" style={{ padding: 32, textAlign: 'center', maxWidth: 560, margin: '0 auto' }}>
-          <h2 className="serif" style={{ margin: '0 0 8px', fontSize: 21 }}>
+        <div className="panel-body" style={{ padding: 36, textAlign: 'center', maxWidth: 600, margin: '0 auto' }}>
+          <h2 className="serif" style={{ margin: '0 0 8px', fontSize: 22 }}>
             Add a second company to compare
           </h2>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-            Side-by-side comparison requires at least two saved companies. Use "+ Add company" in the top bar or load
-            the bundled demo companies.
+          <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+            Side-by-side comparison requires at least two saved companies or stocks. Add your own company or load the
+            two bundled 5-year demo companies.
           </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => onAddCompany()}>
+              <Plus size={14} /> Add company
+            </button>
+            {!hasDemoLoaded && (
+              <button type="button" className="btn" onClick={() => onLoadDemo()}>
+                <FlaskConical size={14} /> Load demo companies
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -107,13 +134,48 @@ export function CompareView({
   const chartData = unifiedYears.map((fy) => {
     const l = leftByYear.get(fy);
     const r = rightByYear.get(fy);
+    const leftVal =
+      chartMetric === 'cashConversion'
+        ? l?.cashConversion.status === 'valid'
+          ? l.cashConversion.ratio
+          : null
+        : l?.ocfMargin !== null && l?.ocfMargin !== undefined
+        ? Number((l.ocfMargin * 100).toFixed(1))
+        : null;
+    const rightVal =
+      chartMetric === 'cashConversion'
+        ? r?.cashConversion.status === 'valid'
+          ? r.cashConversion.ratio
+          : null
+        : r?.ocfMargin !== null && r?.ocfMargin !== undefined
+        ? Number((r.ocfMargin * 100).toFixed(1))
+        : null;
+
     return {
       periodLabel: `FY${fy}`,
       fiscalYear: fy,
-      leftConversion: l?.cashConversion.status === 'valid' ? l.cashConversion.ratio : null,
-      rightConversion: r?.cashConversion.status === 'valid' ? r.cashConversion.ratio : null,
-      leftStatus: l ? l.cashConversion.display : 'Not reported',
-      rightStatus: r ? r.cashConversion.display : 'Not reported',
+      leftVal,
+      rightVal,
+      leftStatus:
+        chartMetric === 'cashConversion'
+          ? l
+            ? l.cashConversion.display
+            : 'Not reported'
+          : l && l.ocfMargin !== null
+          ? formatPercent(l.ocfMargin)
+          : l
+          ? 'Revenue N/A'
+          : 'Not reported',
+      rightStatus:
+        chartMetric === 'cashConversion'
+          ? r
+            ? r.cashConversion.display
+            : 'Not reported'
+          : r && r.ocfMargin !== null
+          ? formatPercent(r.ocfMargin)
+          : r
+          ? 'Revenue N/A'
+          : 'Not reported',
       leftFye: l?.period.fiscalYearEndDate ?? 'Missing year',
       rightFye: r?.period.fiscalYearEndDate ?? 'Missing year',
     };
@@ -124,54 +186,40 @@ export function CompareView({
       {/* Company Selection & Currency/FYE Notice */}
       <section className="panel">
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-            <div className="form-field" style={{ flex: '1 1 250px' }}>
-              <label className="form-label" htmlFor="cmp-left">
-                Company A (Slate)
-              </label>
-              <select
-                id="cmp-left"
-                className="select"
-                value={leftId}
-                onChange={(e) => setLeftId(e.target.value)}
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.ticker ? `(${c.ticker})` : ''} · {c.currency} · FYE {c.fiscalYearEndMonthDay}
-                  </option>
-                ))}
-              </select>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
+            <div className="form-field" style={{ flex: '1 1 260px' }}>
+              <span className="form-label">Company A (Slate)</span>
+              <CompanySelector
+                companies={companies}
+                selectedCompanyId={leftId}
+                periodCountsByCompany={periodCountsByCompany}
+                onSelect={setLeftId}
+                onAddCompany={onAddCompany}
+              />
             </div>
 
             <button
               type="button"
               className="btn btn-sm"
-              style={{ marginTop: 18 }}
               onClick={() => {
                 setLeftId(rightId);
                 setRightId(leftId);
               }}
               aria-label="Swap companies"
+              title="Swap Company A and Company B"
             >
-              <ArrowLeftRight size={14} />
+              <ArrowLeftRight size={14} /> Swap
             </button>
 
-            <div className="form-field" style={{ flex: '1 1 250px' }}>
-              <label className="form-label" htmlFor="cmp-right">
-                Company B (Teal)
-              </label>
-              <select
-                id="cmp-right"
-                className="select"
-                value={rightId}
-                onChange={(e) => setRightId(e.target.value)}
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.ticker ? `(${c.ticker})` : ''} · {c.currency} · FYE {c.fiscalYearEndMonthDay}
-                  </option>
-                ))}
-              </select>
+            <div className="form-field" style={{ flex: '1 1 260px' }}>
+              <span className="form-label">Company B (Teal)</span>
+              <CompanySelector
+                companies={companies}
+                selectedCompanyId={rightId}
+                periodCountsByCompany={periodCountsByCompany}
+                onSelect={setRightId}
+                onAddCompany={onAddCompany}
+              />
             </div>
           </div>
 
@@ -184,7 +232,7 @@ export function CompareView({
                   <>
                     Reporting currencies differ (<strong>{leftCompany.currency}</strong> vs.{' '}
                     <strong>{rightCompany.currency}</strong>). Charts default to dimensionless ratios (cash conversion
-                    &amp; growth rates), and monetary amounts are shown separately in each company&apos;s own currency—never
+                    &amp; OCF margin), and monetary amounts are shown separately in each company&apos;s own currency—never
                     silently converted or combined.
                   </>
                 ) : (
@@ -208,24 +256,48 @@ export function CompareView({
         </div>
       </section>
 
-      {/* Side-by-Side Cash Conversion Ratio Chart */}
+      {/* Side-by-Side Ratio Chart */}
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Cash Conversion Multiple Comparison (OCF / Net Income)</h2>
+            <h2 className="panel-title">
+              {chartMetric === 'cashConversion'
+                ? 'Cash Conversion Multiple Comparison (OCF / Net Income)'
+                : 'Operating Cash Flow Margin Comparison (OCF / Revenue)'}
+            </h2>
             <p className="panel-subtitle">
-              Currency-neutral ratio · Missing or non-meaningful loss years appear as explicit gaps
+              Currency-neutral ratio · Missing or non-meaningful periods appear as explicit gaps
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 10, height: 10, borderRadius: 2, background: '#334155', display: 'inline-block' }} />
-              {leftCompany.name}
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 10, height: 10, borderRadius: 2, background: '#0F766E', display: 'inline-block' }} />
-              {rightCompany.name}
-            </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'inline-flex', gap: 4, background: 'var(--bg-subtle)', padding: 3, borderRadius: 'var(--radius-md)' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${chartMetric === 'cashConversion' ? 'btn-primary' : ''}`}
+                style={{ border: 'none' }}
+                onClick={() => setChartMetric('cashConversion')}
+              >
+                Cash Conversion (×)
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${chartMetric === 'ocfMargin' ? 'btn-primary' : ''}`}
+                style={{ border: 'none' }}
+                onClick={() => setChartMetric('ocfMargin')}
+              >
+                OCF Margin (%)
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: '#334155', display: 'inline-block' }} />
+                {leftCompany.name}
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: '#0F766E', display: 'inline-block' }} />
+                {rightCompany.name}
+              </span>
+            </div>
           </div>
         </div>
         <div className="panel-body">
@@ -243,10 +315,19 @@ export function CompareView({
                     tick={{ fontSize: 11.5, fill: '#6C727F' }}
                     axisLine={false}
                     tickLine={false}
-                    width={46}
-                    tickFormatter={(v: number) => `${v.toFixed(1)}×`}
+                    width={48}
+                    tickFormatter={(v: number) =>
+                      chartMetric === 'cashConversion' ? `${v.toFixed(1)}×` : `${v.toFixed(0)}%`
+                    }
                   />
-                  <ReferenceLine y={1} stroke="#0F766E" strokeDasharray="4 4" label={{ value: '1.0×', position: 'insideTopRight', fontSize: 11, fill: '#0F766E' }} />
+                  {chartMetric === 'cashConversion' && (
+                    <ReferenceLine
+                      y={1}
+                      stroke="#0F766E"
+                      strokeDasharray="4 4"
+                      label={{ value: '1.0×', position: 'insideTopRight', fontSize: 11, fill: '#0F766E' }}
+                    />
+                  )}
                   <Tooltip
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
@@ -273,7 +354,7 @@ export function CompareView({
                     }}
                   />
                   <Bar
-                    dataKey="leftConversion"
+                    dataKey="leftVal"
                     name={leftCompany.name}
                     fill="#334155"
                     radius={[3, 3, 0, 0]}
@@ -281,14 +362,20 @@ export function CompareView({
                     maxBarSize={34}
                   >
                     <LabelList
-                      dataKey="leftConversion"
+                      dataKey="leftVal"
                       position="top"
-                      formatter={(v: number | null) => (v !== null ? `${v.toFixed(2)}×` : '')}
+                      formatter={(v: number | null) =>
+                        v !== null
+                          ? chartMetric === 'cashConversion'
+                            ? `${v.toFixed(2)}×`
+                            : `${v.toFixed(1)}%`
+                          : ''
+                      }
                       style={{ fontSize: 10.5, fill: '#334155', fontFamily: 'IBM Plex Mono' }}
                     />
                   </Bar>
                   <Bar
-                    dataKey="rightConversion"
+                    dataKey="rightVal"
                     name={rightCompany.name}
                     fill="#0F766E"
                     radius={[3, 3, 0, 0]}
@@ -296,9 +383,15 @@ export function CompareView({
                     maxBarSize={34}
                   >
                     <LabelList
-                      dataKey="rightConversion"
+                      dataKey="rightVal"
                       position="top"
-                      formatter={(v: number | null) => (v !== null ? `${v.toFixed(2)}×` : '')}
+                      formatter={(v: number | null) =>
+                        v !== null
+                          ? chartMetric === 'cashConversion'
+                            ? `${v.toFixed(2)}×`
+                            : `${v.toFixed(1)}%`
+                          : ''
+                      }
                       style={{ fontSize: 10.5, fill: '#0F766E', fontFamily: 'IBM Plex Mono', fontWeight: 600 }}
                     />
                   </Bar>
@@ -325,16 +418,22 @@ export function CompareView({
             <thead>
               <tr>
                 <th>Fiscal Year</th>
-                <th>{leftCompany.name} FYE</th>
+                <th>A FYE</th>
                 <th className="right">Conv. (A)</th>
+                <th className="right">OCF Margin (A)</th>
                 <th className="right">NI YoY (A)</th>
                 <th className="right">OCF YoY (A)</th>
+                <th className="right">NI ({leftCompany.currency})</th>
                 <th className="right">OCF ({leftCompany.currency})</th>
-                <th>{rightCompany.name} FYE</th>
+                <th className="right">Gap ({leftCompany.currency})</th>
+                <th>B FYE</th>
                 <th className="right">Conv. (B)</th>
+                <th className="right">OCF Margin (B)</th>
                 <th className="right">NI YoY (B)</th>
                 <th className="right">OCF YoY (B)</th>
+                <th className="right">NI ({rightCompany.currency})</th>
                 <th className="right">OCF ({rightCompany.currency})</th>
+                <th className="right">Gap ({rightCompany.currency})</th>
               </tr>
             </thead>
             <tbody>
@@ -351,6 +450,9 @@ export function CompareView({
                       {l ? l.cashConversion.display : 'Not reported'}
                     </td>
                     <td className="right num">
+                      {l && l.ocfMargin !== null ? formatPercent(l.ocfMargin) : '—'}
+                    </td>
+                    <td className="right num">
                       {l
                         ? l.netIncomeYoy.status === 'valid'
                           ? formatPercent(l.netIncomeYoy.percentage, { signed: true })
@@ -365,13 +467,32 @@ export function CompareView({
                         : '—'}
                     </td>
                     <td className="right num">
+                      {l ? formatMoney(l.netIncome, leftCompany.currency, leftCompany.unitScale) : '—'}
+                    </td>
+                    <td className="right num">
                       {l ? formatMoney(l.operatingCashFlow, leftCompany.currency, leftCompany.unitScale) : '—'}
+                    </td>
+                    <td
+                      className="right num"
+                      style={{
+                        color:
+                          l?.profitToCashGap !== null && l?.profitToCashGap !== undefined
+                            ? l.profitToCashGap < 0
+                              ? 'var(--amber-dark)'
+                              : 'var(--teal-dark)'
+                            : undefined,
+                      }}
+                    >
+                      {l ? formatMoney(l.profitToCashGap, leftCompany.currency, leftCompany.unitScale, { signed: true }) : '—'}
                     </td>
                     <td className="num" style={{ fontSize: 12 }}>
                       {r ? r.period.fiscalYearEndDate : <span className="badge badge-amber">Missing</span>}
                     </td>
                     <td className="right num" style={{ fontWeight: 600, color: 'var(--teal-dark)' }}>
                       {r ? r.cashConversion.display : 'Not reported'}
+                    </td>
+                    <td className="right num">
+                      {r && r.ocfMargin !== null ? formatPercent(r.ocfMargin) : '—'}
                     </td>
                     <td className="right num">
                       {r
@@ -387,8 +508,24 @@ export function CompareView({
                           : r.ocfYoy.display
                         : '—'}
                     </td>
+                    <td className="right num">
+                      {r ? formatMoney(r.netIncome, rightCompany.currency, rightCompany.unitScale) : '—'}
+                    </td>
                     <td className="right num" style={{ color: 'var(--teal-dark)' }}>
                       {r ? formatMoney(r.operatingCashFlow, rightCompany.currency, rightCompany.unitScale) : '—'}
+                    </td>
+                    <td
+                      className="right num"
+                      style={{
+                        color:
+                          r?.profitToCashGap !== null && r?.profitToCashGap !== undefined
+                            ? r.profitToCashGap < 0
+                              ? 'var(--amber-dark)'
+                              : 'var(--teal-dark)'
+                            : undefined,
+                      }}
+                    >
+                      {r ? formatMoney(r.profitToCashGap, rightCompany.currency, rightCompany.unitScale, { signed: true }) : '—'}
                     </td>
                   </tr>
                 );
