@@ -18,13 +18,16 @@ import {
   UNIT_LABELS,
 } from '../engine';
 import type { Company, FiscalPeriodRecord, PeriodAnalysis } from '../engine';
+import { ClickableFigure } from '../components/ClickableFigure';
 import { CompanySelector } from '../components/CompanySelector';
+import type { InspectedFigure } from '../components/ProvenanceDrawer';
 
 interface CompareViewProps {
   companies: Company[];
   periodsByCompany: Record<string, FiscalPeriodRecord[]>;
   initialCompanyId: string | null;
   hasDemoLoaded: boolean;
+  onInspect?: (figure: InspectedFigure) => void;
   onAddCompany: (initialQuery?: string) => void;
   onLoadDemo: () => Promise<void>;
 }
@@ -36,6 +39,7 @@ export function CompareView({
   periodsByCompany,
   initialCompanyId,
   hasDemoLoaded,
+  onInspect,
   onAddCompany,
   onLoadDemo,
 }: CompareViewProps) {
@@ -467,10 +471,52 @@ export function CompareView({
                         : '—'}
                     </td>
                     <td className="right num">
-                      {l ? formatMoney(l.netIncome, leftCompany.currency, leftCompany.unitScale) : '—'}
+                      {l && l.netIncome !== null ? (
+                        onInspect ? (
+                          <ClickableFigure
+                            figure={{
+                              label: `${leftCompany.name} — Net Income`,
+                              fiscalPeriod: l.period.periodLabel,
+                              fiscalYearEndDate: l.period.fiscalYearEndDate,
+                              normalizedValueFormatted: formatMoney(l.netIncome, leftCompany.currency, leftCompany.unitScale),
+                              currency: leftCompany.currency,
+                              unitScale: leftCompany.unitScale,
+                              provenance: l.period.fields.netIncome?.provenance,
+                            }}
+                            onInspect={onInspect}
+                          >
+                            {formatMoney(l.netIncome, leftCompany.currency, leftCompany.unitScale)}
+                          </ClickableFigure>
+                        ) : (
+                          formatMoney(l.netIncome, leftCompany.currency, leftCompany.unitScale)
+                        )
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="right num">
-                      {l ? formatMoney(l.operatingCashFlow, leftCompany.currency, leftCompany.unitScale) : '—'}
+                      {l && l.operatingCashFlow !== null ? (
+                        onInspect ? (
+                          <ClickableFigure
+                            figure={{
+                              label: `${leftCompany.name} — Operating Cash Flow`,
+                              fiscalPeriod: l.period.periodLabel,
+                              fiscalYearEndDate: l.period.fiscalYearEndDate,
+                              normalizedValueFormatted: formatMoney(l.operatingCashFlow, leftCompany.currency, leftCompany.unitScale),
+                              currency: leftCompany.currency,
+                              unitScale: leftCompany.unitScale,
+                              provenance: l.period.fields.operatingCashFlow?.provenance,
+                            }}
+                            onInspect={onInspect}
+                          >
+                            {formatMoney(l.operatingCashFlow, leftCompany.currency, leftCompany.unitScale)}
+                          </ClickableFigure>
+                        ) : (
+                          formatMoney(l.operatingCashFlow, leftCompany.currency, leftCompany.unitScale)
+                        )
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td
                       className="right num"
@@ -509,10 +555,52 @@ export function CompareView({
                         : '—'}
                     </td>
                     <td className="right num">
-                      {r ? formatMoney(r.netIncome, rightCompany.currency, rightCompany.unitScale) : '—'}
+                      {r && r.netIncome !== null ? (
+                        onInspect ? (
+                          <ClickableFigure
+                            figure={{
+                              label: `${rightCompany.name} — Net Income`,
+                              fiscalPeriod: r.period.periodLabel,
+                              fiscalYearEndDate: r.period.fiscalYearEndDate,
+                              normalizedValueFormatted: formatMoney(r.netIncome, rightCompany.currency, rightCompany.unitScale),
+                              currency: rightCompany.currency,
+                              unitScale: rightCompany.unitScale,
+                              provenance: r.period.fields.netIncome?.provenance,
+                            }}
+                            onInspect={onInspect}
+                          >
+                            {formatMoney(r.netIncome, rightCompany.currency, rightCompany.unitScale)}
+                          </ClickableFigure>
+                        ) : (
+                          formatMoney(r.netIncome, rightCompany.currency, rightCompany.unitScale)
+                        )
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="right num" style={{ color: 'var(--teal-dark)' }}>
-                      {r ? formatMoney(r.operatingCashFlow, rightCompany.currency, rightCompany.unitScale) : '—'}
+                      {r && r.operatingCashFlow !== null ? (
+                        onInspect ? (
+                          <ClickableFigure
+                            figure={{
+                              label: `${rightCompany.name} — Operating Cash Flow`,
+                              fiscalPeriod: r.period.periodLabel,
+                              fiscalYearEndDate: r.period.fiscalYearEndDate,
+                              normalizedValueFormatted: formatMoney(r.operatingCashFlow, rightCompany.currency, rightCompany.unitScale),
+                              currency: rightCompany.currency,
+                              unitScale: rightCompany.unitScale,
+                              provenance: r.period.fields.operatingCashFlow?.provenance,
+                            }}
+                            onInspect={onInspect}
+                          >
+                            {formatMoney(r.operatingCashFlow, rightCompany.currency, rightCompany.unitScale)}
+                          </ClickableFigure>
+                        ) : (
+                          formatMoney(r.operatingCashFlow, rightCompany.currency, rightCompany.unitScale)
+                        )
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td
                       className="right num"

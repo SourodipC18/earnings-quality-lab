@@ -23,11 +23,13 @@ import {
   downloadTemplateXlsx,
   parseFinancialNumber,
   parseSpreadsheetBuffer,
+  transposeParsedSheet,
   type NumberFormatConvention,
+  type ParsedSheet,
   type ParsedWorkbook,
   type RowMappingEntry,
 } from '../import';
-import { findDuplicatePeriods } from '../storage/db';
+import { findDuplicatePeriods, type DuplicatePeriodStrategy } from '../storage/db';
 
 interface ImportStatementsModalProps {
   open: boolean;
@@ -37,7 +39,7 @@ interface ImportStatementsModalProps {
   onClose: () => void;
   onSavePeriods: (
     records: FiscalPeriodRecord[],
-    options: { replaceDuplicates: boolean }
+    options: { duplicateStrategy: DuplicatePeriodStrategy }
   ) => Promise<void>;
 }
 
@@ -56,6 +58,7 @@ export function ImportStatementsModal({
   // Spreadsheet state
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
   const [selectedSheetName, setSelectedSheetName] = useState<string>('');
+  const [transposeSheet, setTransposeSheet] = useState<boolean>(false);
   const [headerRowIndex, setHeaderRowIndex] = useState<number>(0);
   const [labelColIndex, setLabelColIndex] = useState<number>(0);
   const [importUnitScale, setImportUnitScale] = useState<UnitScale>('millions');
@@ -122,15 +125,17 @@ export function ImportStatementsModal({
     }
   }, [open, company, initialMode, editPeriod]);
 
-  const activeSheet = workbook && selectedSheetName ? workbook.sheets[selectedSheetName] : null;
+  const rawSheet = workbook && selectedSheetName ? workbook.sheets[selectedSheetName] : null;
+  const activeSheet: ParsedSheet | null = useMemo(() => {
+    if (!rawSheet) return null;
+    return transposeSheet ? transposeParsedSheet(rawSheet) : rawSheet;
+  }, [rawSheet, transposeSheet]);
 
   function applySheetLayout(
-    wb: ParsedWorkbook,
-    sheetName: string,
+    sheet: ParsedSheet | null,
     nextHeaderRow: number,
     nextLabelCol: number
   ) {
-    const sheet = wb.sheets[sheetName];
     if (!sheet) return;
     setHeaderRowIndex(nextHeaderRow);
     setLabelColIndex(nextLabelCol);
@@ -145,11 +150,13 @@ export function ImportStatementsModal({
     setParseWarnings([]);
   }
 
-  function initSheetState(wb: ParsedWorkbook, sheetName: string) {
+  function initSheetState(wb: ParsedWorkbook, sheetName: string, shouldTranspose = false) {
     setSelectedSheetName(sheetName);
-    const sheet = wb.sheets[sheetName];
-    if (!sheet) return;
-    applySheetLayout(wb, sheetName, sheet.detectedHeaderRowIndex, 0);
+    setTransposeSheet(shouldTranspose);
+    const raw = wb.sheets[sheetName];
+    if (!raw) return;
+    const sheet = shouldTranspose ? transposeParsedSheet(raw) : raw;
+    applySheetLayout(sheet, sheet.detectedHeaderRowIndex, 0);
     setNumberFormat(sheet.formatDetection.recommended);
     setFormatConfirmed(!sheet.formatDetection.hasAmbiguity);
   }
@@ -198,7 +205,7 @@ export function ImportStatementsModal({
 
     setSaving(true);
     try {
-      await onSavePeriods(records, { replaceDuplicates: true });
+      await onSavePeriods(records, { duplicateStrategy: 'replace' });
       setPendingRecords(null);
       setDuplicateExisting([]);
       onClose();
@@ -220,9 +227,11 @@ export function ImportStatementsModal({
       return;
     }
 
-    const mappedSet = new Set(rowMappings.map((m) => m.targetMetric));
-    if (!mappedSet.has('netIncome') || !mappedSet.has('operatingCashFlow')) {
-      setParseError('Map both Net Income and Operating Cash Flow rows to run core analysis.');
+    const hasMappedMetric = rowMappings.some(
+      (m) => m.targetMetric !== 'ignore' && m.targetMetric !== 'source_note'
+    );
+    if (!hasMappedMetric) {
+      setParseError('Map at least one financial statement row before importing.');
       return;
     }
 
@@ -247,15 +256,6 @@ export function ImportStatementsModal({
 
     if (result.records.length === 0) {
       setParseError('No usable numeric values were extracted from the mapped rows and year columns.');
-      return;
-    }
-
-    // Ensure minimum inputs present in at least one period
-    const validRecordExists = result.records.some(
-      (r) => r.fields.netIncome !== undefined && r.fields.operatingCashFlow !== undefined
-    );
-    if (!validRecordExists) {
-      setParseError('At least one fiscal period must contain both Net Income and Operating Cash Flow.');
       return;
     }
 
@@ -349,11 +349,11 @@ export function ImportStatementsModal({
     await stageRecordsForSave([record]);
   }
 
-  async function handleDuplicateDecision(replaceDuplicates: boolean) {
+  async function handleDuplicateDecision(duplicateStrategy: DuplicatePeriodStrategy) {
     if (!pendingRecords) return;
     setSaving(true);
     try {
-      await onSavePeriods(pendingRecords, { replaceDuplicates });
+      await onSavePeriods(pendingRecords, { duplicateStrategy });
       setPendingRecords(null);
       setDuplicateExisting([]);
       onClose();
@@ -439,7 +439,7 @@ export function ImportStatementsModal({
                 </table>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn"
@@ -456,7 +456,7 @@ export function ImportStatementsModal({
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => handleDuplicateDecision(false)}
+                  onClick={() => handleDuplicateDecision('skip')}
                   disabled={saving}
                 >
                   Skip duplicates &amp; save new only
@@ -464,11 +464,20 @@ export function ImportStatementsModal({
               )}
               <button
                 type="button"
+                className="btn btn-primary"
+                onClick={() => handleDuplicateDecision('merge')}
+                disabled={saving}
+                title="Keep existing fields (e.g. from another statement tab) and add/update incoming fields"
+              >
+                Merge fields into existing period
+              </button>
+              <button
+                type="button"
                 className="btn btn-amber"
-                onClick={() => handleDuplicateDecision(true)}
+                onClick={() => handleDuplicateDecision('replace')}
                 disabled={saving}
               >
-                Confirm &amp; replace duplicates
+                Replace duplicates completely
               </button>
             </div>
           </>
@@ -566,6 +575,25 @@ export function ImportStatementsModal({
 
                   {workbook && activeSheet && (
                     <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={transposeSheet}
+                            onChange={(e) => {
+                              initSheetState(workbook, selectedSheetName, e.target.checked);
+                            }}
+                          />
+                          <span>Transpose rows ↔ columns (use if fiscal years are in rows)</span>
+                        </label>
+                        {(!rowMappings.some((m) => m.targetMetric === 'netIncome') ||
+                          !rowMappings.some((m) => m.targetMetric === 'operatingCashFlow')) && (
+                          <span style={{ fontSize: 12, color: 'var(--amber-dark)' }}>
+                            Partial statement: you can import this tab now and merge remaining tabs for the same years.
+                          </span>
+                        )}
+                      </div>
+
                       <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
                         <div className="form-field">
                           <label className="form-label" htmlFor="imp-sheet">
@@ -575,7 +603,7 @@ export function ImportStatementsModal({
                             id="imp-sheet"
                             className="select"
                             value={selectedSheetName}
-                            onChange={(e) => initSheetState(workbook, e.target.value)}
+                            onChange={(e) => initSheetState(workbook, e.target.value, transposeSheet)}
                           >
                             {workbook.sheetNames.map((s) => (
                               <option key={s} value={s}>
@@ -595,8 +623,7 @@ export function ImportStatementsModal({
                             value={headerRowIndex}
                             onChange={(e) =>
                               applySheetLayout(
-                                workbook,
-                                selectedSheetName,
+                                activeSheet,
                                 Number(e.target.value),
                                 labelColIndex
                               )
@@ -620,8 +647,7 @@ export function ImportStatementsModal({
                             value={labelColIndex}
                             onChange={(e) =>
                               applySheetLayout(
-                                workbook,
-                                selectedSheetName,
+                                activeSheet,
                                 headerRowIndex,
                                 Number(e.target.value)
                               )

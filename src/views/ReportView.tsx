@@ -28,9 +28,12 @@ export function ReportView({ company, analyses, selectedAnalysis }: ReportViewPr
   // Collect unique workbook/sheet/note provenance summaries for this period
   const sourceItems = new Set<string>();
   if (p.sourceNote) sourceItems.add(p.sourceNote);
-  Object.values(p.fields).forEach((fv) => {
-    if (!fv) return;
-    const prov = fv.provenance;
+  const allProvenances = [
+    ...Object.values(p.fields).map((fv) => fv?.provenance),
+    ...(p.customAdjustments ?? []).map((ca) => ca.provenance),
+  ];
+  allProvenances.forEach((prov) => {
+    if (!prov) return;
     const parts: string[] = [];
     if (prov.workbook) parts.push(prov.workbook);
     if (prov.sheet) parts.push(prov.sheet);

@@ -10,6 +10,7 @@ import {
   detectYearColumnsForHeader,
   parseFinancialNumber,
   parseSpreadsheetBuffer,
+  transposeParsedSheet,
 } from '../../import';
 import {
   exportWorkspaceSnapshot,
@@ -311,5 +312,91 @@ describe('Number parser, spreadsheet importer, template parity, and IndexedDB du
 
     const mergeReplace = await importWorkspaceSnapshot(roundTrip, { replaceConflicts: true });
     expect(mergeReplace.updatedCompanies).toBeGreaterThanOrEqual(1);
+  });
+
+  it('merges partial multi-tab imports field-by-field and supports transposed years-in-rows sheets', async () => {
+    const mergeCompany: Company = {
+      ...sampleCompany,
+      id: 'co-merge-test',
+      name: 'Multi-Tab Corp',
+    };
+    await saveCompany(mergeCompany);
+
+    const isRecord: FiscalPeriodRecord = {
+      id: `${mergeCompany.id}::2025`,
+      companyId: mergeCompany.id,
+      fiscalYear: 2025,
+      periodLabel: 'FY2025',
+      fiscalYearEndDate: '2025-12-31',
+      sourceNote: 'Income Statement Tab',
+      fields: {
+        netIncome: manualField(120),
+        revenue: manualField(940),
+      },
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    await savePeriods([isRecord], { duplicateStrategy: 'replace' });
+
+    const cfRecord: FiscalPeriodRecord = {
+      id: `${mergeCompany.id}::2025`,
+      companyId: mergeCompany.id,
+      fiscalYear: 2025,
+      periodLabel: 'FY2025',
+      fiscalYearEndDate: '2025-12-31',
+      sourceNote: 'Cash Flow Tab',
+      fields: {
+        operatingCashFlow: manualField(90),
+        depreciation: manualField(20),
+        receivablesAdjustment: manualField(-40),
+        inventoryAdjustment: manualField(-15),
+        payablesAdjustment: manualField(5),
+      },
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    await savePeriods([cfRecord], { duplicateStrategy: 'merge' });
+
+    const mergedPeriods = await getPeriodsForCompany(mergeCompany.id);
+    expect(mergedPeriods).toHaveLength(1);
+    expect(mergedPeriods[0].fields.netIncome?.value).toBe(120);
+    expect(mergedPeriods[0].fields.revenue?.value).toBe(940);
+    expect(mergedPeriods[0].fields.operatingCashFlow?.value).toBe(90);
+    expect(mergedPeriods[0].sourceNote).toContain('Income Statement Tab');
+    expect(mergedPeriods[0].sourceNote).toContain('Cash Flow Tab');
+
+    const analysis = analyzePeriod(mergeCompany, mergedPeriods[0], mergedPeriods);
+    expect(analysis.cashConversion.display).toBe('0.75×');
+    expect(analysis.unexplainedAdjustment).toBe(0);
+
+    // Transposed sheet: fiscal years in rows, metrics in columns
+    const transposedCsv = [
+      'Year,Net Income,Operating Cash Flow',
+      'FY2024,100,120',
+      'FY2025,120,90',
+    ].join('\n');
+    const wb = parseSpreadsheetBuffer(new TextEncoder().encode(transposedCsv).buffer, 'years-in-rows.csv');
+    const transposed = transposeParsedSheet(wb.sheets[wb.sheetNames[0]]);
+    expect(transposed.detectedYearColumns.map((c) => c.fiscalYear)).toEqual([2024, 2025]);
+
+    const tMappings = buildAutoRowMappings(transposed);
+    const tRes = buildFiscalPeriodRecordsFromSheet({
+      companyId: mergeCompany.id,
+      fiscalYearEndMonthDay: '12-31',
+      companyUnitScale: 'millions',
+      importUnitScale: 'millions',
+      workbookName: 'years-in-rows.csv',
+      sheet: transposed,
+      labelColIndex: 0,
+      yearColumns: transposed.detectedYearColumns.map((c) => ({
+        colIndex: c.colIndex,
+        fiscalYear: c.fiscalYear!,
+      })),
+      rowMappings: tMappings,
+      numberFormat: 'us',
+    });
+
+    expect(tRes.warnings).toHaveLength(0);
+    expect(tRes.records[1].fields.netIncome?.value).toBe(120);
+    // Preserves original Excel cellRef (B3 = row 2, col 1 in original sheet!)
+    expect(tRes.records[1].fields.netIncome?.provenance.cellRef).toBe('B3');
   });
 });

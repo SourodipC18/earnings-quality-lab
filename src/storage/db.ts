@@ -119,26 +119,60 @@ export async function findDuplicatePeriods(
   return existing.filter((p) => yearSet.has(p.fiscalYear));
 }
 
+export type DuplicatePeriodStrategy = 'replace' | 'merge' | 'skip';
+
 export async function savePeriods(
   incoming: FiscalPeriodRecord[],
-  options: { replaceDuplicates: boolean }
+  options: { replaceDuplicates?: boolean; duplicateStrategy?: DuplicatePeriodStrategy }
 ): Promise<{ saved: FiscalPeriodRecord[]; skippedYears: number[] }> {
   if (incoming.length === 0) {
     return { saved: [], skippedYears: [] };
   }
 
+  const strategy: DuplicatePeriodStrategy =
+    options.duplicateStrategy ?? (options.replaceDuplicates ? 'replace' : 'skip');
+
   const companyId = incoming[0].companyId;
   const existing = await getPeriodsForCompany(companyId);
-  const existingYears = new Set(existing.map((p) => p.fiscalYear));
+  const existingByYear = new Map(existing.map((p) => [p.fiscalYear, p]));
 
   const toWrite: FiscalPeriodRecord[] = [];
   const skippedYears: number[] = [];
 
   for (const record of incoming) {
-    if (existingYears.has(record.fiscalYear) && !options.replaceDuplicates) {
-      skippedYears.push(record.fiscalYear);
-    } else {
+    const prev = existingByYear.get(record.fiscalYear);
+    if (!prev) {
       toWrite.push(record);
+      continue;
+    }
+
+    if (strategy === 'skip') {
+      skippedYears.push(record.fiscalYear);
+    } else if (strategy === 'replace') {
+      toWrite.push(record);
+    } else {
+      // Field-level merge: keep untouched existing fields and overlay incoming fields
+      const mergedFields = { ...prev.fields, ...record.fields };
+      const customByLabel = new Map(
+        (prev.customAdjustments ?? []).map((c) => [c.label.toLowerCase(), c])
+      );
+      for (const incCustom of record.customAdjustments ?? []) {
+        customByLabel.set(incCustom.label.toLowerCase(), incCustom);
+      }
+      const mergedCustom = Array.from(customByLabel.values());
+
+      const notes = [prev.sourceNote, record.sourceNote].filter(
+        (n): n is string => Boolean(n && n.trim())
+      );
+      const uniqueNotes = Array.from(new Set(notes));
+
+      toWrite.push({
+        ...prev,
+        ...record,
+        sourceNote: uniqueNotes.length > 0 ? uniqueNotes.join(' ; ') : undefined,
+        fields: mergedFields,
+        customAdjustments: mergedCustom.length > 0 ? mergedCustom : undefined,
+      });
     }
   }
 

@@ -31,6 +31,7 @@ import {
   savePeriods,
   seedDemoCompanies,
   setMeta,
+  type DuplicatePeriodStrategy,
 } from './storage/db';
 import { CompanySelector } from './components/CompanySelector';
 import { AddCompanyModal } from './components/AddCompanyModal';
@@ -283,7 +284,7 @@ export function App() {
 
   async function handleSavePeriods(
     records: FiscalPeriodRecord[],
-    options: { replaceDuplicates: boolean }
+    options: { duplicateStrategy: DuplicatePeriodStrategy }
   ) {
     const result = await savePeriods(records, options);
     await reloadWorkspace();
@@ -557,6 +558,7 @@ export function App() {
             periodsByCompany={periodsByCompany}
             initialCompanyId={selectedCompanyId}
             hasDemoLoaded={hasDemoLoaded}
+            onInspect={setInspectedFigure}
             onAddCompany={(initialQuery) =>
               setCompanyModalState({
                 open: true,

@@ -310,6 +310,74 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, fileName: string): P
   };
 }
 
+export function transposeParsedSheet(sheet: ParsedSheet): ParsedSheet {
+  const origRows = sheet.rows;
+  if (origRows.length === 0) return sheet;
+
+  const maxCols = Math.max(...origRows.map((r) => r.length));
+  const transposedRows: ParsedCell[][] = [];
+
+  for (let c = 0; c < maxCols; c++) {
+    const newRow: ParsedCell[] = [];
+    for (let r = 0; r < origRows.length; r++) {
+      const origCell = origRows[r]?.[c];
+      newRow.push({
+        row: c,
+        col: r,
+        // Preserve exact original Excel cellRef for full provenance traceability
+        cellRef: origCell?.cellRef ?? XLSX.utils.encode_cell({ r, c }),
+        rawDisplay: origCell?.rawDisplay ?? '',
+        numericHint: origCell?.numericHint ?? null,
+      });
+    }
+    transposedRows.push(newRow);
+  }
+
+  let bestHeaderRowIndex = 0;
+  let bestYearCount = -1;
+  for (let r = 0; r < Math.min(transposedRows.length, 10); r++) {
+    let count = 0;
+    for (let c = 1; c < transposedRows[r].length; c++) {
+      if (extractFiscalYearFromHeader(transposedRows[r][c].rawDisplay) !== null) {
+        count++;
+      }
+    }
+    if (count > bestYearCount) {
+      bestYearCount = count;
+      bestHeaderRowIndex = r;
+    }
+  }
+
+  const headerRow = transposedRows[bestHeaderRowIndex] ?? [];
+  const detectedYearColumns = headerRow
+    .slice(1)
+    .map((cell, idx) => ({
+      colIndex: idx + 1,
+      headerText: cell.rawDisplay,
+      fiscalYear: extractFiscalYearFromHeader(cell.rawDisplay),
+    }))
+    .filter((col) => col.headerText !== '' || col.fiscalYear !== null);
+
+  const rawSamples: string[] = [];
+  for (let r = bestHeaderRowIndex + 1; r < transposedRows.length; r++) {
+    for (let c = 1; c < transposedRows[r].length; c++) {
+      if (transposedRows[r][c].rawDisplay) {
+        rawSamples.push(transposedRows[r][c].rawDisplay);
+      }
+    }
+  }
+
+  return {
+    name: sheet.name,
+    rowCount: transposedRows.length,
+    colCount: origRows.length,
+    rows: transposedRows,
+    detectedHeaderRowIndex: bestHeaderRowIndex,
+    detectedYearColumns,
+    formatDetection: detectSheetNumberFormat(rawSamples),
+  };
+}
+
 export function detectYearColumnsForHeader(
   sheet: ParsedSheet,
   headerRowIndex: number,
