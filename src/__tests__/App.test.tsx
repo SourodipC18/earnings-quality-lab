@@ -39,14 +39,14 @@ function setInputValue(el: HTMLInputElement | HTMLSelectElement, value: string) 
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-describe('Earnings Quality Lab UI user journey', () => {
+describe('AccrualLens UI user journey', () => {
   let container: HTMLDivElement;
   let root: Root;
 
   beforeEach(async () => {
     // Reset IndexedDB between tests
     await new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase('earnings-quality-lab-db');
+      const req = indexedDB.deleteDatabase('accrual-lens-db');
       req.onsuccess = () => resolve();
       req.onerror = () => resolve();
       req.onblocked = () => resolve();

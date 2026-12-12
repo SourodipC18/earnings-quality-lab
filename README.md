@@ -1,10 +1,10 @@
-# Earnings Quality Lab
+# AccrualLens
 
 An offline-capable financial research web application built with React, TypeScript, Vite, SheetJS, Recharts, and IndexedDB. It answers one core analytical question for any listed, private, or international company:
 
 > **How much of reported profit turned into operating cash flow, and what explains the difference?**
 
-**Live Deployment:** https://earnings-quality-lab.vercel.app
+**Live Deployment:** https://accrual-lens.vercel.app
 
 ## Key Capabilities
 
@@ -52,7 +52,7 @@ npm run preview      # Serve production build locally
 
 ## Offline Behavior
 
-During `npm run build`, the Vite plugin in `vite.config.ts` scans `dist/` and injects every generated HTML, JS, CSS, SVG, and locally bundled font file into `dist/sw.js`. Once loaded once online in production (`npm run preview` or static hosting), the browser caches the application shell and all runtime assets while all financial data remains persisted locally in IndexedDB (`earnings-quality-lab-db`).
+During `npm run build`, the Vite plugin in `vite.config.ts` scans `dist/` and injects every generated HTML, JS, CSS, SVG, and locally bundled font file into `dist/sw.js`. Once loaded once online in production (`npm run preview` or static hosting), the browser caches the application shell and all runtime assets while all financial data remains persisted locally in IndexedDB (`accrual-lens-db`).
 
 ## Short Demo Walkthrough
 

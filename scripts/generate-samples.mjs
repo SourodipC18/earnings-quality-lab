@@ -28,7 +28,7 @@ const templateRows = [
 
 const wbTemplate = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wbTemplate, XLSX.utils.aoa_to_sheet(templateRows), 'Financial Statements');
-XLSX.writeFile(wbTemplate, path.join(samplesDir, 'earnings-quality-lab-template.xlsx'));
+XLSX.writeFile(wbTemplate, path.join(samplesDir, 'accrual-lens-template.xlsx'));
 
 // 2. Sample Dataset 1: Meridian Precision Components Ltd. (XLSX, USD millions, Dec 31 FYE)
 const meridianRows = [

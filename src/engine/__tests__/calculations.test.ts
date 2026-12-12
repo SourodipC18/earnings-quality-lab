@@ -63,7 +63,7 @@ function mkPeriod(
   };
 }
 
-describe('Earnings Quality Lab calculation engine', () => {
+describe('AccrualLens calculation engine', () => {
   it('matches the hand-worked FY2024/FY2025 acceptance fixture exactly', () => {
     const company = mkCompany();
     const fy2024 = mkPeriod(company.id, 2024, {

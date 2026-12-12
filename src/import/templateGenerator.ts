@@ -77,7 +77,7 @@ export function buildTemplateWorkbookBuffer(
   XLSX.utils.book_append_sheet(wb, wsStatements, 'Financial Statements');
 
   const instructionsRows = [
-    ['Earnings Quality Lab — Import Template Guide'],
+    ['AccrualLens — Import Template Guide'],
     [''],
     ['1. Layout', 'Metrics are in rows (Column A), and fiscal years are in columns (FY2024, FY2025, etc.).'],
     ['2. Units', 'Keep all figures in a consistent unit scale (e.g., USD millions) and select that unit during import.'],
@@ -103,8 +103,8 @@ export function downloadTemplateXlsx(includeExampleValues = true): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = includeExampleValues
-    ? 'earnings-quality-lab-template-with-sample.xlsx'
-    : 'earnings-quality-lab-template-blank.xlsx';
+    ? 'accrual-lens-template-with-sample.xlsx'
+    : 'accrual-lens-template-blank.xlsx';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

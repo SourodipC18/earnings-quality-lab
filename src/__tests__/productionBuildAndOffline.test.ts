@@ -19,9 +19,9 @@ function loadBuffer(relPath: string): ArrayBuffer {
 }
 
 describe('Phase 12: Sample files round-trip, offline precache & print CSS verification', () => {
-  it('imports samples/earnings-quality-lab-template.xlsx cleanly and matches hand-worked fixture', () => {
-    const buffer = loadBuffer('samples/earnings-quality-lab-template.xlsx');
-    const wb = parseSpreadsheetBuffer(buffer, 'earnings-quality-lab-template.xlsx');
+  it('imports samples/accrual-lens-template.xlsx cleanly and matches hand-worked fixture', () => {
+    const buffer = loadBuffer('samples/accrual-lens-template.xlsx');
+    const wb = parseSpreadsheetBuffer(buffer, 'accrual-lens-template.xlsx');
     const sheet = wb.sheets['Financial Statements'];
     expect(sheet).toBeDefined();
 

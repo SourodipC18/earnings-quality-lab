@@ -1,6 +1,6 @@
 {
-  "name": "Earnings Quality Lab",
-  "short_name": "EQL",
+  "name": "AccrualLens",
+  "short_name": "AccrualLens",
   "description": "Offline-capable financial statement analysis for profit-to-operating-cash-flow conversion.",
   "start_url": "/",
   "display": "standalone",

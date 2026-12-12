@@ -321,7 +321,7 @@ export function App() {
                 <rect x="13.5" y="9" width="5" height="17" rx="1" fill="#0F766E" />
                 <rect x="21" y="12" width="5" height="6" rx="1" fill="#B45309" />
               </svg>
-              <span className="brand-title">Earnings Quality Lab</span>
+              <span className="brand-title">AccrualLens</span>
             </button>
 
             <span

@@ -1,7 +1,7 @@
 import { DEMO_BUNDLE } from '../engine';
 import type { Company, FiscalPeriodRecord } from '../engine';
 
-const DB_NAME = 'earnings-quality-lab-db';
+const DB_NAME = 'accrual-lens-db';
 const DB_VERSION = 1;
 
 const STORE_COMPANIES = 'companies';

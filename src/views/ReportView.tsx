@@ -88,7 +88,7 @@ export function ReportView({ company, analyses, selectedAnalysis }: ReportViewPr
         >
           <div>
             <div style={{ fontSize: 10.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--teal-dark)' }}>
-              Earnings Quality Lab · Analyst Summary
+              AccrualLens · Analyst Summary
             </div>
             <h1 className="serif" style={{ margin: '2px 0 3px', fontSize: 23, fontWeight: 600, lineHeight: 1.15 }}>
               {company.name} {company.ticker ? `(${company.ticker})` : ''}
@@ -273,7 +273,7 @@ export function ReportView({ company, analyses, selectedAnalysis }: ReportViewPr
           <div style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>
             Definitions: Cash conversion = Operating Cash Flow / Net Income; Profit-to-cash gap = Operating Cash Flow −
             Net Income; Unexplained adjustment = Operating Cash Flow − (Net Income + Sum of Mapped Cash Flow Adjustments).
-            Generated locally by Earnings Quality Lab.
+            Generated locally by AccrualLens.
           </div>
         </footer>
       </article>

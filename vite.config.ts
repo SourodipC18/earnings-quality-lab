@@ -42,7 +42,7 @@ function offlinePrecachePlugin(): Plugin {
 
       let swContent = fs.readFileSync(swPath, 'utf-8');
       swContent = swContent
-        .replace('__CACHE_VERSION__', `eql-offline-${hash}`)
+        .replace('__CACHE_VERSION__', `accrual-lens-offline-${hash}`)
         .replace('"__PRECACHE_URLS__"', JSON.stringify(uniqueUrls, null, 2));
       fs.writeFileSync(swPath, swContent, 'utf-8');
     },

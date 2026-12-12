@@ -19,7 +19,7 @@ export function WelcomeView({ onExploreDemo, onAddCompany }: WelcomeViewProps) {
           How much of reported profit turned into operating cash flow—and what explains the difference?
         </h1>
         <p style={{ margin: '0 0 22px', fontSize: 15, color: 'var(--ink-secondary)', maxWidth: 740 }}>
-          Earnings Quality Lab is a deterministic financial statement review workspace. Choose any listed, private, or
+          AccrualLens is a deterministic financial statement review workspace. Choose any listed, private, or
           international company, import Excel/CSV filings or enter figures manually, and trace every ratio and bridge
           adjustment back to its exact fiscal period, unit scale, and source cell.
         </p>
