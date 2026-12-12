@@ -8,10 +8,18 @@ import {
   UNIT_LABELS,
   WORKING_CAPITAL_COMPONENT_KEYS,
 } from '../engine';
-import type { Company, FieldValue, FiscalPeriodRecord, MetricKey, UnitScale } from '../engine';
+import type {
+  Company,
+  CustomAdjustment,
+  FieldValue,
+  FiscalPeriodRecord,
+  MetricKey,
+  UnitScale,
+} from '../engine';
 import {
   buildAutoRowMappings,
   buildFiscalPeriodRecordsFromSheet,
+  detectYearColumnsForHeader,
   downloadTemplateXlsx,
   parseFinancialNumber,
   parseSpreadsheetBuffer,
@@ -48,6 +56,8 @@ export function ImportStatementsModal({
   // Spreadsheet state
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
   const [selectedSheetName, setSelectedSheetName] = useState<string>('');
+  const [headerRowIndex, setHeaderRowIndex] = useState<number>(0);
+  const [labelColIndex, setLabelColIndex] = useState<number>(0);
   const [importUnitScale, setImportUnitScale] = useState<UnitScale>('millions');
   const [numberFormat, setNumberFormat] = useState<NumberFormatConvention>('us');
   const [formatConfirmed, setFormatConfirmed] = useState<boolean>(true);
@@ -55,12 +65,17 @@ export function ImportStatementsModal({
   const [yearColumns, setYearColumns] = useState<Array<{ colIndex: number; headerText: string; fiscalYear: number | null; include: boolean }>>([]);
   const [rowMappings, setRowMappings] = useState<RowMappingEntry[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [parseWarnings, setParseWarnings] = useState<string[]>([]);
 
   // Manual entry state
   const [manualYear, setManualYear] = useState<number>(2025);
   const [manualUnitScale, setManualUnitScale] = useState<UnitScale>('millions');
+  const [manualNumberFormat, setManualNumberFormat] = useState<NumberFormatConvention>('us');
   const [manualSourceNote, setManualSourceNote] = useState<string>('');
   const [manualInputs, setManualInputs] = useState<Partial<Record<MetricKey, string>>>({});
+  const [manualCustomAdjustments, setManualCustomAdjustments] = useState<
+    Array<{ id: string; label: string; rawValue: string; existing?: CustomAdjustment }>
+  >([]);
   const [manualError, setManualError] = useState<string | null>(null);
 
   // Duplicate preview state
@@ -73,9 +88,11 @@ export function ImportStatementsModal({
     setMode(editPeriod ? 'manual' : initialMode);
     setImportUnitScale(company.unitScale);
     setManualUnitScale(company.unitScale);
+    setManualNumberFormat('us');
     setPendingRecords(null);
     setDuplicateExisting([]);
     setParseError(null);
+    setParseWarnings([]);
     setManualError(null);
 
     if (editPeriod) {
@@ -89,26 +106,50 @@ export function ImportStatementsModal({
         }
       }
       setManualInputs(nextInputs);
+      setManualCustomAdjustments(
+        (editPeriod.customAdjustments ?? []).map((c) => ({
+          id: c.id,
+          label: c.label,
+          rawValue: String(c.value),
+          existing: c,
+        }))
+      );
     } else {
       setManualYear(2025);
       setManualSourceNote('');
       setManualInputs({});
+      setManualCustomAdjustments([]);
     }
   }, [open, company, initialMode, editPeriod]);
 
   const activeSheet = workbook && selectedSheetName ? workbook.sheets[selectedSheetName] : null;
 
-  function initSheetState(wb: ParsedWorkbook, sheetName: string) {
-    setSelectedSheetName(sheetName);
+  function applySheetLayout(
+    wb: ParsedWorkbook,
+    sheetName: string,
+    nextHeaderRow: number,
+    nextLabelCol: number
+  ) {
     const sheet = wb.sheets[sheetName];
     if (!sheet) return;
+    setHeaderRowIndex(nextHeaderRow);
+    setLabelColIndex(nextLabelCol);
+    const cols = detectYearColumnsForHeader(sheet, nextHeaderRow, nextLabelCol);
     setYearColumns(
-      sheet.detectedYearColumns.map((col) => ({
+      cols.map((col) => ({
         ...col,
         include: col.fiscalYear !== null,
       }))
     );
-    setRowMappings(buildAutoRowMappings(sheet));
+    setRowMappings(buildAutoRowMappings(sheet, nextLabelCol, nextHeaderRow));
+    setParseWarnings([]);
+  }
+
+  function initSheetState(wb: ParsedWorkbook, sheetName: string) {
+    setSelectedSheetName(sheetName);
+    const sheet = wb.sheets[sheetName];
+    if (!sheet) return;
+    applySheetLayout(wb, sheetName, sheet.detectedHeaderRowIndex, 0);
     setNumberFormat(sheet.formatDetection.recommended);
     setFormatConfirmed(!sheet.formatDetection.hasAmbiguity);
   }
@@ -192,7 +233,7 @@ export function ImportStatementsModal({
       importUnitScale,
       workbookName: workbook.fileName,
       sheet: activeSheet,
-      labelColIndex: 0,
+      labelColIndex,
       yearColumns: activeYears.map((y) => ({
         colIndex: y.colIndex,
         fiscalYear: y.fiscalYear!,
@@ -201,6 +242,8 @@ export function ImportStatementsModal({
       numberFormat,
       defaultSourceNote,
     });
+
+    setParseWarnings(result.warnings);
 
     if (result.records.length === 0) {
       setParseError('No usable numeric values were extracted from the mapped rows and year columns.');
@@ -233,7 +276,7 @@ export function ImportStatementsModal({
     for (const key of CORE_AND_OPTIONAL_MANUAL_KEYS) {
       const raw = manualInputs[key];
       if (raw === undefined || raw.trim() === '') continue;
-      const parsed = parseFinancialNumber(raw, 'us');
+      const parsed = parseFinancialNumber(raw, manualNumberFormat);
       if (parsed.kind === 'missing') continue;
       if (parsed.kind === 'invalid' || parsed.value === null) {
         setManualError(`Invalid numeric value for ${METRIC_DEFINITIONS.find((d) => d.key === key)?.label}: "${raw}"`);
@@ -254,6 +297,37 @@ export function ImportStatementsModal({
       };
     }
 
+    const customAdjustments: CustomAdjustment[] = [];
+    for (const item of manualCustomAdjustments) {
+      const raw = item.rawValue.trim();
+      if (!raw) continue;
+      const parsed = parseFinancialNumber(raw, manualNumberFormat);
+      if (parsed.kind === 'missing') continue;
+      if (parsed.kind === 'invalid' || parsed.value === null) {
+        setManualError(`Invalid numeric value for custom adjustment "${item.label}": "${raw}"`);
+        return;
+      }
+      customAdjustments.push({
+        id: item.id,
+        label: item.label.trim() || 'Custom Adjustment',
+        value: normalizeUnitValue(parsed.value, manualUnitScale, company.unitScale),
+        provenance: item.existing
+          ? {
+              ...item.existing.provenance,
+              note: manualSourceNote.trim() || item.existing.provenance.note,
+            }
+          : {
+              kind: 'manual',
+              note: manualSourceNote.trim() || undefined,
+              rawDisplay: raw,
+              originalValue: parsed.value,
+              originalUnit: manualUnitScale,
+              normalizedUnit: company.unitScale,
+              importedAt: timestamp,
+            },
+      });
+    }
+
     if (fields.netIncome === undefined || fields.operatingCashFlow === undefined) {
       setManualError('Minimum inputs required: Net Income and Operating Cash Flow.');
       return;
@@ -268,6 +342,7 @@ export function ImportStatementsModal({
       fiscalYearEndDate: computeFiscalYearEndDate(manualYear, company.fiscalYearEndMonthDay),
       sourceNote: manualSourceNote.trim() || undefined,
       fields,
+      customAdjustments: customAdjustments.length > 0 ? customAdjustments : undefined,
       updatedAt: timestamp,
     };
 
@@ -491,7 +566,7 @@ export function ImportStatementsModal({
 
                   {workbook && activeSheet && (
                     <>
-                      <div className="form-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                      <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
                         <div className="form-field">
                           <label className="form-label" htmlFor="imp-sheet">
                             Worksheet ({workbook.sheetNames.length})
@@ -505,6 +580,56 @@ export function ImportStatementsModal({
                             {workbook.sheetNames.map((s) => (
                               <option key={s} value={s}>
                                 {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label" htmlFor="imp-header-row">
+                            Header Row
+                          </label>
+                          <select
+                            id="imp-header-row"
+                            className="select"
+                            value={headerRowIndex}
+                            onChange={(e) =>
+                              applySheetLayout(
+                                workbook,
+                                selectedSheetName,
+                                Number(e.target.value),
+                                labelColIndex
+                              )
+                            }
+                          >
+                            {activeSheet.rows.slice(0, 15).map((row, rIdx) => (
+                              <option key={rIdx} value={rIdx}>
+                                Row {rIdx + 1}: {row[labelColIndex]?.rawDisplay || row[0]?.rawDisplay || '(empty)'}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label" htmlFor="imp-label-col">
+                            Label Column
+                          </label>
+                          <select
+                            id="imp-label-col"
+                            className="select"
+                            value={labelColIndex}
+                            onChange={(e) =>
+                              applySheetLayout(
+                                workbook,
+                                selectedSheetName,
+                                headerRowIndex,
+                                Number(e.target.value)
+                              )
+                            }
+                          >
+                            {Array.from({ length: Math.min(activeSheet.colCount, 6) }).map((_, cIdx) => (
+                              <option key={cIdx} value={cIdx}>
+                                Col {String.fromCharCode(65 + cIdx)} ({activeSheet.rows[headerRowIndex]?.[cIdx]?.rawDisplay || 'Labels'})
                               </option>
                             ))}
                           </select>
@@ -560,6 +685,17 @@ export function ImportStatementsModal({
                           />
                         </div>
                       </div>
+
+                      {parseWarnings.length > 0 && (
+                        <div className="finding-card attention">
+                          <strong>Cell Parse Warnings ({parseWarnings.length}):</strong>
+                          <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
+                            {parseWarnings.slice(0, 5).map((w, i) => (
+                              <li key={i}>{w}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
 
                       {activeSheet.formatDetection.hasAmbiguity && !formatConfirmed && (
                         <div className="finding-card attention">
@@ -725,9 +861,30 @@ export function ImportStatementsModal({
                                   .slice(0, 4)
                                   .map((y) => {
                                     const cell = activeSheet.rows[mapping.rowIndex]?.[y.colIndex];
+                                    const raw = cell?.rawDisplay || '';
+                                    const parsed =
+                                      mapping.targetMetric !== 'ignore' &&
+                                      mapping.targetMetric !== 'source_note' &&
+                                      raw !== ''
+                                        ? parseFinancialNumber(raw, numberFormat)
+                                        : null;
+                                    const normalized =
+                                      parsed && parsed.value !== null
+                                        ? normalizeUnitValue(parsed.value, importUnitScale, company.unitScale)
+                                        : null;
                                     return (
                                       <td key={y.colIndex} className="right num" style={{ fontSize: 12.5 }}>
-                                        {cell?.rawDisplay || '—'}
+                                        <div>{raw || '—'}</div>
+                                        {normalized !== null && importUnitScale !== company.unitScale && (
+                                          <div style={{ fontSize: 10.5, color: 'var(--teal-dark)' }}>
+                                            → {formatMoney(normalized, company.currency, company.unitScale)}
+                                          </div>
+                                        )}
+                                        {parsed?.kind === 'invalid' && (
+                                          <div style={{ fontSize: 10.5, color: 'var(--danger)' }}>
+                                            Invalid #
+                                          </div>
+                                        )}
                                       </td>
                                     );
                                   })}
@@ -757,7 +914,7 @@ export function ImportStatementsModal({
                     </div>
                   )}
 
-                  <div className="form-grid" style={{ gridTemplateColumns: '130px 180px 1fr' }}>
+                  <div className="form-grid" style={{ gridTemplateColumns: '115px 160px 160px 1fr' }}>
                     <div className="form-field">
                       <label className="form-label" htmlFor="man-fy">
                         Fiscal Year *
@@ -791,6 +948,21 @@ export function ImportStatementsModal({
                     </div>
 
                     <div className="form-field">
+                      <label className="form-label" htmlFor="man-numfmt">
+                        Number Format
+                      </label>
+                      <select
+                        id="man-numfmt"
+                        className="select"
+                        value={manualNumberFormat}
+                        onChange={(e) => setManualNumberFormat(e.target.value as NumberFormatConvention)}
+                      >
+                        <option value="us">US / Intl (1,250.00)</option>
+                        <option value="eu">European (1.250,00)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
                       <label className="form-label" htmlFor="man-note">
                         Source Note (e.g. FY2025 annual report, page 84)
                       </label>
@@ -804,6 +976,34 @@ export function ImportStatementsModal({
                       />
                     </div>
                   </div>
+
+                  {manualCustomAdjustments.length > 0 && (
+                    <div style={{ padding: 12, borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--bg-canvas)' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: 'var(--ink-secondary)' }}>
+                        Custom Cash Flow Adjustments (preserved from spreadsheet mapping)
+                      </div>
+                      <div className="form-grid">
+                        {manualCustomAdjustments.map((item, idx) => (
+                          <div className="form-field" key={item.id}>
+                            <label className="form-label" htmlFor={`man-custom-${item.id}`}>
+                              {item.label}
+                            </label>
+                            <input
+                              id={`man-custom-${item.id}`}
+                              type="text"
+                              className="input num"
+                              value={item.rawValue}
+                              onChange={(e) => {
+                                const next = [...manualCustomAdjustments];
+                                next[idx] = { ...item, rawValue: e.target.value };
+                                setManualCustomAdjustments(next);
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="form-grid">
                     {METRIC_DEFINITIONS.map((def) => (

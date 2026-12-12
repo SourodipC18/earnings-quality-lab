@@ -7,6 +7,7 @@ import {
   buildFiscalPeriodRecordsFromSheet,
   buildTemplateWorkbookBuffer,
   detectSheetNumberFormat,
+  detectYearColumnsForHeader,
   parseFinancialNumber,
   parseSpreadsheetBuffer,
 } from '../../import';
@@ -251,5 +252,41 @@ describe('Number parser, spreadsheet importer, template parity, and IndexedDB du
     expect(records[1].fields.netIncome?.provenance.originalValue).toBe(120000);
     expect(records[1].fields.netIncome?.provenance.originalUnit).toBe('thousands');
     expect(records[1].fields.receivablesAdjustment?.value).toBe(-40);
+  });
+
+  it('supports custom headerRowIndex, labelColIndex, and surfaces invalid-cell warnings', () => {
+    const csv = [
+      'Annual Report Extract,,',
+      'Note,Metric,FY2024,FY2025',
+      'p.42,Net Income,100,120',
+      'p.45,Operating Cash Flow,120,90',
+      'p.45,Depreciation,20,bad_text',
+    ].join('\n');
+
+    const buffer = new TextEncoder().encode(csv).buffer;
+    const wb = parseSpreadsheetBuffer(buffer, 'offset-layout.csv');
+    const sheet = wb.sheets[wb.sheetNames[0]];
+
+    const cols = detectYearColumnsForHeader(sheet, 1, 1);
+    expect(cols.map((c) => c.fiscalYear)).toEqual([2024, 2025]);
+
+    const mappings = buildAutoRowMappings(sheet, 1, 1);
+    const { records, warnings } = buildFiscalPeriodRecordsFromSheet({
+      companyId: sampleCompany.id,
+      fiscalYearEndMonthDay: '12-31',
+      companyUnitScale: 'millions',
+      importUnitScale: 'millions',
+      workbookName: 'offset-layout.csv',
+      sheet,
+      labelColIndex: 1,
+      yearColumns: cols.map((c) => ({ colIndex: c.colIndex, fiscalYear: c.fiscalYear! })),
+      rowMappings: mappings,
+      numberFormat: 'us',
+    });
+
+    expect(records).toHaveLength(2);
+    expect(records[1].fields.netIncome?.value).toBe(120);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('bad_text');
   });
 });

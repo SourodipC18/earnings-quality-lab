@@ -310,9 +310,31 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, fileName: string): P
   };
 }
 
-export function buildAutoRowMappings(sheet: ParsedSheet, labelColIndex = 0): RowMappingEntry[] {
+export function detectYearColumnsForHeader(
+  sheet: ParsedSheet,
+  headerRowIndex: number,
+  labelColIndex = 0
+): Array<{ colIndex: number; headerText: string; fiscalYear: number | null }> {
+  const headerRow = sheet.rows[headerRowIndex] ?? [];
+  return headerRow
+    .map((cell, colIndex) => ({
+      colIndex,
+      headerText: cell.rawDisplay,
+      fiscalYear: extractFiscalYearFromHeader(cell.rawDisplay),
+    }))
+    .filter(
+      (col) =>
+        col.colIndex > labelColIndex && (col.headerText !== '' || col.fiscalYear !== null)
+    );
+}
+
+export function buildAutoRowMappings(
+  sheet: ParsedSheet,
+  labelColIndex = 0,
+  headerRowIndex = sheet.detectedHeaderRowIndex
+): RowMappingEntry[] {
   const mappings: RowMappingEntry[] = [];
-  for (let r = sheet.detectedHeaderRowIndex + 1; r < sheet.rows.length; r++) {
+  for (let r = headerRowIndex + 1; r < sheet.rows.length; r++) {
     const labelCell = sheet.rows[r]?.[labelColIndex];
     const label = labelCell?.rawDisplay ?? '';
     if (!label) continue;
