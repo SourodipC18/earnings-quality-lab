@@ -7,7 +7,7 @@ interface CompanySelectorProps {
   selectedCompanyId: string | null;
   periodCountsByCompany: Record<string, number>;
   onSelect: (companyId: string) => void;
-  onAddCompany: () => void;
+  onAddCompany: (initialQuery?: string) => void;
 }
 
 export function CompanySelector({
@@ -153,11 +153,12 @@ export function CompanySelector({
               className="btn btn-primary btn-sm"
               style={{ width: '100%' }}
               onClick={() => {
+                const q = query.trim();
                 setOpen(false);
-                onAddCompany();
+                onAddCompany(q || undefined);
               }}
             >
-              <Plus size={14} /> Add company
+              <Plus size={14} /> {query.trim() ? `Add "${query.trim()}"` : 'Add company'}
             </button>
           </div>
         </div>

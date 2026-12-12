@@ -232,5 +232,48 @@ describe('Earnings Quality Lab UI user journey', () => {
 
     expect(container.textContent).toContain('Fixture Private Holdings');
     expect(container.textContent).toContain('0.75×');
+
+    // 9. Edit company unit scale & name, verify re-normalization, then delete company
+    const editCoBtn = container.querySelector(
+      'button[aria-label="Edit Fixture Private Holdings"]'
+    ) as HTMLButtonElement;
+    expect(editCoBtn).not.toBeNull();
+    await act(async () => {
+      editCoBtn.click();
+    });
+    await flush();
+
+    await act(async () => {
+      setInputValue(container.querySelector('#co-name') as HTMLInputElement, 'Fixture Holdings Corp');
+      setInputValue(container.querySelector('#co-unit') as HTMLSelectElement, 'thousands');
+    });
+    await act(async () => {
+      const saveEditBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Save company changes')
+      ) as HTMLButtonElement;
+      saveEditBtn.click();
+    });
+    await flush();
+
+    expect(container.textContent).toContain('Fixture Holdings Corp');
+    expect(container.textContent).toContain('$120,000.0K');
+    expect(container.textContent).toContain('0.75×');
+
+    const deleteCoBtn = container.querySelector(
+      'button[aria-label="Delete Fixture Holdings Corp"]'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      deleteCoBtn.click();
+    });
+    await flush();
+    await act(async () => {
+      const confirmDeleteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Delete company')
+      ) as HTMLButtonElement;
+      confirmDeleteBtn.click();
+    });
+    await flush();
+
+    expect(container.textContent).not.toContain('Fixture Holdings Corp');
   });
 });

@@ -5,18 +5,23 @@ import {
   FileText,
   FlaskConical,
   GitCompare,
+  Pencil,
   Plus,
   Table2,
+  Trash2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import {
   analyzeCompanyHistory,
+  computeFiscalYearEndDate,
   DEMO_MERIDIAN,
+  normalizeUnitValue,
   UNIT_LABELS,
 } from './engine';
-import type { Company, FiscalPeriodRecord } from './engine';
+import type { Company, FieldValue, FiscalPeriodRecord, MetricKey } from './engine';
 import {
+  deleteCompany,
   deletePeriod,
   getAllPeriods,
   getMeta,
@@ -53,7 +58,11 @@ export function App() {
   );
   const [swReady, setSwReady] = useState(false);
 
-  const [addCompanyOpen, setAddCompanyOpen] = useState(false);
+  const [companyModalState, setCompanyModalState] = useState<{
+    open: boolean;
+    editCompany: Company | null;
+    initialQuery: string;
+  }>({ open: false, editCompany: null, initialQuery: '' });
   const [importModalState, setImportModalState] = useState<{
     open: boolean;
     mode: 'spreadsheet' | 'manual';
@@ -61,6 +70,7 @@ export function App() {
   }>({ open: false, mode: 'spreadsheet', editPeriod: null });
   const [inspectedFigure, setInspectedFigure] = useState<InspectedFigure | null>(null);
   const [periodToDelete, setPeriodToDelete] = useState<FiscalPeriodRecord | null>(null);
+  const [companyToDelete, setCompanyToDelete] = useState<Company | null>(null);
 
   const reloadWorkspace = useCallback(async () => {
     const [allCompanies, allPeriods, initFlag, savedCoId, savedYear] = await Promise.all([
@@ -185,7 +195,7 @@ export function App() {
     await saveCompany(company);
     await setMeta('workspace_initialized', true);
     await setMeta('active_company_id', company.id);
-    setAddCompanyOpen(false);
+    setCompanyModalState({ open: false, editCompany: null, initialQuery: '' });
     await reloadWorkspace();
     setSelectedCompanyId(company.id);
     setSelectedYear(null);
@@ -193,6 +203,76 @@ export function App() {
     if (openImportAfter) {
       setImportModalState({ open: true, mode: 'spreadsheet', editPeriod: null });
     }
+  }
+
+  async function handleUpdateCompany(updated: Company) {
+    const previous = companies.find((c) => c.id === updated.id);
+    await saveCompany(updated);
+    if (
+      previous &&
+      (previous.unitScale !== updated.unitScale ||
+        previous.fiscalYearEndMonthDay !== updated.fiscalYearEndMonthDay)
+    ) {
+      const existingPeriods = periodsByCompany[updated.id] ?? [];
+      if (existingPeriods.length > 0) {
+        const updatedPeriods: FiscalPeriodRecord[] = existingPeriods.map((period) => {
+          const nextFields: Partial<Record<MetricKey, FieldValue>> = {};
+          (Object.keys(period.fields) as MetricKey[]).forEach((k) => {
+            const f = period.fields[k];
+            if (!f) return;
+            const newValue = normalizeUnitValue(
+              f.provenance.originalValue,
+              f.provenance.originalUnit,
+              updated.unitScale
+            );
+            nextFields[k] = {
+              value: newValue,
+              provenance: {
+                ...f.provenance,
+                normalizedUnit: updated.unitScale,
+              },
+            };
+          });
+          const nextCustom = period.customAdjustments?.map((c) => ({
+            ...c,
+            value: normalizeUnitValue(
+              c.provenance.originalValue,
+              c.provenance.originalUnit,
+              updated.unitScale
+            ),
+            provenance: {
+              ...c.provenance,
+              normalizedUnit: updated.unitScale,
+            },
+          }));
+          return {
+            ...period,
+            fiscalYearEndDate: computeFiscalYearEndDate(
+              period.fiscalYear,
+              updated.fiscalYearEndMonthDay
+            ),
+            fields: nextFields,
+            customAdjustments: nextCustom,
+            updatedAt: updated.updatedAt,
+          };
+        });
+        await savePeriods(updatedPeriods, { replaceDuplicates: true });
+      }
+    }
+    setCompanyModalState({ open: false, editCompany: null, initialQuery: '' });
+    await reloadWorkspace();
+  }
+
+  async function handleConfirmDeleteCompany() {
+    if (!companyToDelete) return;
+    const deletedId = companyToDelete.id;
+    await deleteCompany(deletedId);
+    setCompanyToDelete(null);
+    if (selectedCompanyId === deletedId) {
+      await setMeta('active_company_id', null);
+      await setMeta('active_fiscal_year', null);
+    }
+    await reloadWorkspace();
   }
 
   async function handleSavePeriods(
@@ -258,7 +338,13 @@ export function App() {
                   selectedCompanyId={selectedCompanyId}
                   periodCountsByCompany={periodCountsByCompany}
                   onSelect={handleSelectCompany}
-                  onAddCompany={() => setAddCompanyOpen(true)}
+                  onAddCompany={(initialQuery) =>
+                    setCompanyModalState({
+                      open: true,
+                      editCompany: null,
+                      initialQuery: initialQuery ?? '',
+                    })
+                  }
                 />
 
                 {selectedCompany && selectedPeriods.length > 0 && (
@@ -304,7 +390,9 @@ export function App() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => setAddCompanyOpen(true)}
+              onClick={() =>
+                setCompanyModalState({ open: true, editCompany: null, initialQuery: '' })
+              }
             >
               <Plus size={14} /> Add company
             </button>
@@ -377,6 +465,32 @@ export function App() {
                   </span>
                 </>
               )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '2px 7px', marginLeft: 4 }}
+                onClick={() =>
+                  setCompanyModalState({
+                    open: true,
+                    editCompany: selectedCompany,
+                    initialQuery: '',
+                  })
+                }
+                title={`Edit ${selectedCompany.name}`}
+                aria-label={`Edit ${selectedCompany.name}`}
+              >
+                <Pencil size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '2px 7px' }}
+                onClick={() => setCompanyToDelete(selectedCompany)}
+                title={`Delete ${selectedCompany.name}`}
+                aria-label={`Delete ${selectedCompany.name}`}
+              >
+                <Trash2 size={12} color="#B91C1C" />
+              </button>
             </div>
           </div>
         </nav>
@@ -391,7 +505,9 @@ export function App() {
         ) : !workspaceInitialized || companies.length === 0 ? (
           <WelcomeView
             onExploreDemo={handleExploreDemo}
-            onAddCompany={() => setAddCompanyOpen(true)}
+            onAddCompany={() =>
+              setCompanyModalState({ open: true, editCompany: null, initialQuery: '' })
+            }
           />
         ) : activeView === 'overview' && selectedCompany ? (
           <OverviewView
@@ -435,9 +551,14 @@ export function App() {
 
       {/* Modals & Drawers */}
       <AddCompanyModal
-        open={addCompanyOpen}
-        onClose={() => setAddCompanyOpen(false)}
+        open={companyModalState.open}
+        editCompany={companyModalState.editCompany}
+        initialQuery={companyModalState.initialQuery}
+        onClose={() =>
+          setCompanyModalState({ open: false, editCompany: null, initialQuery: '' })
+        }
         onCreate={handleCreateCompany}
+        onUpdate={handleUpdateCompany}
       />
 
       <ImportStatementsModal
@@ -477,6 +598,33 @@ export function App() {
               </button>
               <button type="button" className="btn btn-danger" onClick={handleConfirmDeletePeriod}>
                 Delete period
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {companyToDelete && (
+        <div
+          className="modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm company deletion"
+        >
+          <div className="modal-dialog" style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <h3 style={{ margin: 0, fontSize: 16 }}>Delete {companyToDelete.name}?</h3>
+            </div>
+            <div className="modal-body" style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+              This will permanently remove <strong>{companyToDelete.name}</strong> and all of its stored fiscal periods
+              from IndexedDB in this browser.
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setCompanyToDelete(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleConfirmDeleteCompany}>
+                Delete company
               </button>
             </div>
           </div>

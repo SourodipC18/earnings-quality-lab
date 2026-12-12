@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { SECTORS, UNIT_LABELS } from '../engine';
 import type { Company, EntityType, Sector, UnitScale } from '../engine';
 
 interface AddCompanyModalProps {
   open: boolean;
+  editCompany?: Company | null;
+  initialQuery?: string;
   onClose: () => void;
   onCreate: (company: Company, openImportAfter: boolean) => Promise<void>;
+  onUpdate?: (company: Company) => Promise<void>;
 }
 
 const PRESET_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'INR', 'CAD', 'CHF', 'AUD'];
@@ -17,7 +20,14 @@ const PRESET_FYE = [
   { value: '09-30', label: 'September 30 (09-30)' },
 ];
 
-export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProps) {
+export function AddCompanyModal({
+  open,
+  editCompany = null,
+  initialQuery = '',
+  onClose,
+  onCreate,
+  onUpdate,
+}: AddCompanyModalProps) {
   const [name, setName] = useState('');
   const [ticker, setTicker] = useState('');
   const [entityType, setEntityType] = useState<EntityType>('listed');
@@ -29,6 +39,44 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
   const [customFye, setCustomFye] = useState('12-31');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    if (editCompany) {
+      setName(editCompany.name);
+      setTicker(editCompany.ticker ?? '');
+      setEntityType(editCompany.entityType);
+      setSector(editCompany.sector);
+      if (PRESET_CURRENCIES.includes(editCompany.currency)) {
+        setCurrency(editCompany.currency);
+        setCustomCurrency('');
+      } else {
+        setCurrency('OTHER');
+        setCustomCurrency(editCompany.currency);
+      }
+      setUnitScale(editCompany.unitScale);
+      if (PRESET_FYE.some((f) => f.value === editCompany.fiscalYearEndMonthDay)) {
+        setFyePreset(editCompany.fiscalYearEndMonthDay);
+        setCustomFye(editCompany.fiscalYearEndMonthDay);
+      } else {
+        setFyePreset('CUSTOM');
+        setCustomFye(editCompany.fiscalYearEndMonthDay);
+      }
+    } else {
+      const q = initialQuery.trim();
+      const looksLikeTicker = /^[A-Z0-9.]{1,6}$/.test(q);
+      setName(looksLikeTicker ? '' : q);
+      setTicker(looksLikeTicker ? q : '');
+      setEntityType('listed');
+      setSector('Manufacturing & Industrial');
+      setCurrency('USD');
+      setCustomCurrency('');
+      setUnitScale('millions');
+      setFyePreset('12-31');
+      setCustomFye('12-31');
+    }
+  }, [open, editCompany, initialQuery]);
 
   if (!open) return null;
 
@@ -55,30 +103,43 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
     setSubmitting(true);
     try {
       const now = new Date().toISOString();
-      const slug = trimmedName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 32);
-      const id = `co-${slug || 'company'}-${Date.now().toString(36)}`;
+      if (editCompany && onUpdate) {
+        const updated: Company = {
+          ...editCompany,
+          name: trimmedName,
+          ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
+          sector,
+          currency: finalCurrency,
+          unitScale,
+          fiscalYearEndMonthDay: finalFye,
+          entityType,
+          updatedAt: now,
+        };
+        await onUpdate(updated);
+      } else {
+        const slug = trimmedName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 32);
+        const id = `co-${slug || 'company'}-${Date.now().toString(36)}`;
 
-      const company: Company = {
-        id,
-        name: trimmedName,
-        ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
-        sector,
-        currency: finalCurrency,
-        unitScale,
-        fiscalYearEndMonthDay: finalFye,
-        entityType,
-        isDemo: false,
-        createdAt: now,
-        updatedAt: now,
-      };
+        const company: Company = {
+          id,
+          name: trimmedName,
+          ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
+          sector,
+          currency: finalCurrency,
+          unitScale,
+          fiscalYearEndMonthDay: finalFye,
+          entityType,
+          isDemo: false,
+          createdAt: now,
+          updatedAt: now,
+        };
 
-      await onCreate(company, openImportAfter);
-      setName('');
-      setTicker('');
+        await onCreate(company, openImportAfter);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save company.');
@@ -92,7 +153,7 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
       className="modal-backdrop no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="Add company"
+      aria-label={editCompany ? 'Edit company' : 'Add company'}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -100,7 +161,9 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
       <div className="modal-dialog" style={{ maxWidth: 620 }}>
         <div className="modal-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Add Company</h2>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
+              {editCompany ? 'Edit Company Details' : 'Add Company'}
+            </h2>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
               Identifiers only — no financial figures are ever invented or fetched externally.
             </p>
@@ -237,6 +300,11 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
                   </option>
                 ))}
               </select>
+              {editCompany && unitScale !== editCompany.unitScale && (
+                <div style={{ fontSize: 11.5, color: 'var(--amber-dark)', marginTop: 4 }}>
+                  Existing periods will be re-normalized to {UNIT_LABELS[unitScale]} from stored original values.
+                </div>
+              )}
             </div>
 
             <div className="form-field">
@@ -274,22 +342,35 @@ export function AddCompanyModal({ open, onClose, onCreate }: AddCompanyModalProp
           <button type="button" className="btn" onClick={onClose} disabled={submitting}>
             Cancel
           </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => handleSubmit(false)}
-            disabled={submitting}
-          >
-            Create only
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => handleSubmit(true)}
-            disabled={submitting}
-          >
-            Create &amp; import statements
-          </button>
+          {editCompany ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => handleSubmit(false)}
+              disabled={submitting}
+            >
+              Save company changes
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => handleSubmit(false)}
+                disabled={submitting}
+              >
+                Create only
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleSubmit(true)}
+                disabled={submitting}
+              >
+                Create &amp; import statements
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
