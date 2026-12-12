@@ -12,8 +12,12 @@ import {
   parseSpreadsheetBuffer,
 } from '../../import';
 import {
+  exportWorkspaceSnapshot,
   findDuplicatePeriods,
+  findWorkspaceConflicts,
   getPeriodsForCompany,
+  importWorkspaceSnapshot,
+  parseWorkspaceSnapshot,
   saveCompany,
   savePeriods,
 } from '../../storage/db';
@@ -288,5 +292,24 @@ describe('Number parser, spreadsheet importer, template parity, and IndexedDB du
     expect(records[1].fields.netIncome?.value).toBe(120);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('bad_text');
+  });
+
+  it('exports, validates, and merges/replaces workspace JSON snapshots', async () => {
+    const snapshot = await exportWorkspaceSnapshot();
+    expect(snapshot.schemaVersion).toBe(1);
+    expect(snapshot.companies.length).toBeGreaterThanOrEqual(1);
+
+    expect(() => parseWorkspaceSnapshot('{bad json')).toThrow('not valid JSON');
+    expect(() => parseWorkspaceSnapshot('{"schemaVersion":99}')).toThrow('Unsupported');
+
+    const roundTrip = parseWorkspaceSnapshot(JSON.stringify(snapshot));
+    const conflicts = await findWorkspaceConflicts(roundTrip);
+    expect(conflicts.conflictingCompanyIds).toContain(sampleCompany.id);
+
+    const mergeSkip = await importWorkspaceSnapshot(roundTrip, { replaceConflicts: false });
+    expect(mergeSkip.addedCompanies).toBe(0);
+
+    const mergeReplace = await importWorkspaceSnapshot(roundTrip, { replaceConflicts: true });
+    expect(mergeReplace.updatedCompanies).toBeGreaterThanOrEqual(1);
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Database,
   FileSpreadsheet,
   FileText,
   FlaskConical,
@@ -35,6 +36,7 @@ import { CompanySelector } from './components/CompanySelector';
 import { AddCompanyModal } from './components/AddCompanyModal';
 import { ImportStatementsModal } from './components/ImportStatementsModal';
 import { ProvenanceDrawer, type InspectedFigure } from './components/ProvenanceDrawer';
+import { WorkspaceBackupModal } from './components/WorkspaceBackupModal';
 import { WelcomeView } from './views/WelcomeView';
 import { OverviewView } from './views/OverviewView';
 import { StatementsView } from './views/StatementsView';
@@ -71,6 +73,7 @@ export function App() {
   const [inspectedFigure, setInspectedFigure] = useState<InspectedFigure | null>(null);
   const [periodToDelete, setPeriodToDelete] = useState<FiscalPeriodRecord | null>(null);
   const [companyToDelete, setCompanyToDelete] = useState<Company | null>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
 
   const reloadWorkspace = useCallback(async () => {
     const [allCompanies, allPeriods, initFlag, savedCoId, savedYear] = await Promise.all([
@@ -387,6 +390,17 @@ export function App() {
               </button>
             )}
 
+            {workspaceInitialized && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setBackupOpen(true)}
+                title="Export or restore workspace JSON backup"
+              >
+                <Database size={14} /> Backup
+              </button>
+            )}
+
             <button
               type="button"
               className="btn btn-primary"
@@ -584,6 +598,17 @@ export function App() {
       <ProvenanceDrawer
         figure={inspectedFigure}
         onClose={() => setInspectedFigure(null)}
+      />
+
+      <WorkspaceBackupModal
+        open={backupOpen}
+        companyCount={companies.length}
+        periodCount={Object.values(periodsByCompany).reduce((sum, list) => sum + list.length, 0)}
+        onClose={() => setBackupOpen(false)}
+        onRestored={async () => {
+          await setMeta('workspace_initialized', true);
+          await reloadWorkspace();
+        }}
       />
 
       {periodToDelete && (

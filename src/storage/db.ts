@@ -184,3 +184,136 @@ export async function seedDemoCompanies(): Promise<void> {
     }
   });
 }
+
+export interface WorkspaceSnapshot {
+  schemaVersion: 1;
+  exportedAt: string;
+  companies: Company[];
+  periods: FiscalPeriodRecord[];
+}
+
+export async function exportWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
+  const [companies, periods] = await Promise.all([listCompanies(), getAllPeriods()]);
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    companies,
+    periods,
+  };
+}
+
+export function parseWorkspaceSnapshot(rawJson: string): WorkspaceSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('File is not valid JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid workspace backup format.');
+  }
+
+  const obj = parsed as Partial<WorkspaceSnapshot>;
+  if (obj.schemaVersion !== 1 || !Array.isArray(obj.companies) || !Array.isArray(obj.periods)) {
+    throw new Error('Unsupported or incomplete workspace backup schema.');
+  }
+
+  for (const c of obj.companies) {
+    if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || typeof c.currency !== 'string') {
+      throw new Error('Backup contains an invalid company record.');
+    }
+  }
+
+  for (const p of obj.periods) {
+    if (
+      !p ||
+      typeof p.id !== 'string' ||
+      typeof p.companyId !== 'string' ||
+      typeof p.fiscalYear !== 'number' ||
+      !p.fields
+    ) {
+      throw new Error('Backup contains an invalid fiscal period record.');
+    }
+  }
+
+  return obj as WorkspaceSnapshot;
+}
+
+export async function findWorkspaceConflicts(snapshot: WorkspaceSnapshot): Promise<{
+  conflictingCompanyIds: string[];
+  conflictingPeriodIds: string[];
+}> {
+  const [existingCompanies, existingPeriods] = await Promise.all([listCompanies(), getAllPeriods()]);
+  const companyIds = new Set(existingCompanies.map((c) => c.id));
+  const periodIds = new Set(existingPeriods.map((p) => p.id));
+
+  return {
+    conflictingCompanyIds: snapshot.companies.filter((c) => companyIds.has(c.id)).map((c) => c.id),
+    conflictingPeriodIds: snapshot.periods.filter((p) => periodIds.has(p.id)).map((p) => p.id),
+  };
+}
+
+export async function importWorkspaceSnapshot(
+  snapshot: WorkspaceSnapshot,
+  options: { replaceConflicts: boolean }
+): Promise<{
+  addedCompanies: number;
+  updatedCompanies: number;
+  addedPeriods: number;
+  updatedPeriods: number;
+  skippedPeriods: number;
+}> {
+  const [existingCompanies, existingPeriods] = await Promise.all([listCompanies(), getAllPeriods()]);
+  const existingCompanyIds = new Set(existingCompanies.map((c) => c.id));
+  const existingPeriodIds = new Set(existingPeriods.map((p) => p.id));
+
+  let addedCompanies = 0;
+  let updatedCompanies = 0;
+  let addedPeriods = 0;
+  let updatedPeriods = 0;
+  let skippedPeriods = 0;
+
+  const companiesToWrite: Company[] = [];
+  for (const c of snapshot.companies) {
+    if (existingCompanyIds.has(c.id)) {
+      if (options.replaceConflicts) {
+        companiesToWrite.push(c);
+        updatedCompanies++;
+      }
+    } else {
+      companiesToWrite.push(c);
+      addedCompanies++;
+    }
+  }
+
+  const periodsToWrite: FiscalPeriodRecord[] = [];
+  for (const p of snapshot.periods) {
+    if (existingPeriodIds.has(p.id)) {
+      if (options.replaceConflicts) {
+        periodsToWrite.push(p);
+        updatedPeriods++;
+      } else {
+        skippedPeriods++;
+      }
+    } else {
+      periodsToWrite.push(p);
+      addedPeriods++;
+    }
+  }
+
+  if (companiesToWrite.length > 0 || periodsToWrite.length > 0) {
+    await txPromise('readwrite', [STORE_COMPANIES, STORE_PERIODS], (s) => {
+      for (const c of companiesToWrite) s[STORE_COMPANIES].put(c);
+      for (const p of periodsToWrite) s[STORE_PERIODS].put(p);
+    });
+  }
+
+  return {
+    addedCompanies,
+    updatedCompanies,
+    addedPeriods,
+    updatedPeriods,
+    skippedPeriods,
+  };
+}
